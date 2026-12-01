@@ -22,6 +22,28 @@ const CHK='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="c
 const FLAME='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4 5 6 5 11a5 5 0 01-10 0c0-2.5 1.2-4 2.5-5.2.2 1.7 1 2.7 2 3.2C11 8.5 11 5.5 12 2z"/></svg>';
 const ARR=(d)=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="${d}"/></svg>`;
 
+/* ---------- sound effects (synthesised, no files) ---------- */
+let sfxOn=true;try{sfxOn=localStorage.getItem('daim-sfx')!=='0'}catch(e){}
+let ac=null;
+function actx(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}
+function tone(f,st,dur,type,vol,f2){const a=actx();if(!a)return;const t0=a.currentTime+st,o=a.createOscillator(),g=a.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(vol||.1,t0+.012);g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);o.connect(g);g.connect(a.destination);o.start(t0);o.stop(t0+dur+.03)}
+const SFX={
+ set:()=>{tone(660,0,.09,'triangle',.16);tone(990,.06,.14,'triangle',.13)},
+ undo:()=>tone(440,0,.12,'sine',.08,300),
+ tap:()=>tone(560,0,.05,'sine',.07),
+ habit:()=>{tone(784,0,.1,'sine',.13);tone(1046,.08,.16,'sine',.11)},
+ water:()=>tone(380,0,.2,'sine',.13,950),
+ start:()=>{tone(330,0,.14,'sawtooth',.05,660);tone(660,.13,.22,'triangle',.12)},
+ session:()=>[523,659,784,1046].forEach((f,i)=>tone(f,i*.11,.26,'triangle',.14)),
+ pr:()=>{[784,988,1175,1568].forEach((f,i)=>tone(f,i*.08,.2,'square',.05));tone(1568,.34,.5,'triangle',.11)},
+ level:()=>[392,523,659,784,1046,1318].forEach((f,i)=>tone(f,i*.09,.34,'triangle',.12)),
+ badge:()=>{tone(1046,0,.12,'triangle',.11);tone(1318,.1,.12,'triangle',.11);tone(1568,.2,.3,'triangle',.12)},
+ tick:()=>tone(1200,0,.05,'square',.05),
+ go:()=>{tone(880,0,.15,'square',.08);tone(880,.2,.15,'square',.08);tone(1320,.4,.4,'square',.09)},
+ photo:()=>{tone(1800,0,.03,'square',.05);tone(900,.05,.07,'square',.04)}};
+const sfx=k=>{if(sfxOn&&SFX[k])try{SFX[k]()}catch(e){}};
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+
 /* ---------- state ---------- */
 const blank=()=>({v:2,t:0,start:iso(sunOf(today())),shift:{sun:iso(sunOf(today())),v:'am'},logs:{},sess:{},cr:{},hab:{},body:[],why:'',bw:null,since:iso(today())});
 let S=blank();
@@ -77,13 +99,16 @@ async function flush(){if(!docRef)return;if(saving){again=true;return}saving=tru
 function paintStatus(){const el=$('st');if(el)el.textContent=status==='cloud'?t('cloud'):t('local')}
 
 /* ---------- ui ---------- */
-const ui={tab:'today',w:curW(),d:today().getDay(),open:{},lastLvl:null};
+const ui={tab:'today',w:curW(),d:today().getDay(),open:{},lastLvl:null,lastB:null};
 const top=$('top'),app=$('app');
 function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.title=lang==='ar'?'دايم — Daim':'Daim — دايم';
  const nv=t('nav');document.querySelectorAll('.nav button').forEach((b,i)=>{b.lastChild.textContent=nv[i]});
  $('fab').setAttribute('aria-label',t('timer'));$('tkeep').textContent=t('keepLog');$('tplus').textContent=t('plus15');$('tstop').textContent=t('stop');$('sumok').textContent=t('great');$('tlab').textContent=t('rest')}
 function renderTop(){const T=totals(),Lv=level(T.xp),ws=wStreak(),W=curW(),wd=weekDone(W);
- if(ui.lastLvl&&Lv.n>ui.lastLvl)toast(t('levelUp',Lv.n,Lv.name));ui.lastLvl=Lv.n;
+ const got=badges(T).filter(b=>b[2]);
+ if(ui.lastLvl&&Lv.n>ui.lastLvl){toast(t('levelUp',Lv.n,Lv.name));sfx('level');buzz([80,60,80,60,160])}
+ else if(ui.lastB!=null&&got.length>ui.lastB){toast(t('badgeNew',got[got.length-1][0]));sfx('badge')}
+ ui.lastLvl=Lv.n;ui.lastB=got.length;
  top.innerHTML=`<div class="wrap hdr"><div class="ring" style="--p:${Lv.pct}"><b>${Lv.n}</b></div><div class="hm"><div class="brand">${t('brand')}</div><div class="lv">${esc(Lv.name)} · ${T.xp} XP</div></div><button class="lng" data-act="lang" aria-label="${t('lang')}">${lang==='ar'?'EN':'ع'}</button><div class="stk">${FLAME}<b>${ws}</b><span>${t('weeks')}</span></div></div>
  <div class="wrap"><div class="wkline"><span>${t('week')} ${weekNum(today())<1?0:W}${isDeload(W)?' · '+t('light'):''}</span><span>${t('thisWeek',wd)}</span></div><div class="pbar"><i style="width:${Math.min(100,wd/3*100)}%"></i></div></div>`}
 
@@ -174,6 +199,7 @@ function vProg(){const T=totals(),Lv=level(T.xp),W=curW(),prs=prList();
 
 function vMore(){const tt=today(),cur=shiftOf(addD(sunOf(tt),1)),R=RULES[lang]||RULES.ar;
  return`<h2>${t('lang')}</h2><div class="fld"><div class="seg"><button data-act="setlang" data-v="ar" class="${lang==='ar'?'on':''}">العربية</button><button data-act="setlang" data-v="en" class="${lang==='en'?'on':''}">English</button></div></div>
+ <h2>${t('sfx')}</h2><div class="fld"><div class="seg"><button data-act="sfx" data-v="1" class="${sfxOn?'on':''}">${t('sfxOn')}</button><button data-act="sfx" data-v="0" class="${sfxOn?'':'on'}">${t('sfxOff')}</button></div></div>
  <h2>${t('why')}</h2><div class="fld"><textarea id="why" placeholder="${t('whyPh')}">${esc(S.why)}</textarea></div>
  <h2>${t('timing')}</h2><div class="fld"><label>${t('thisWeekWork')}</label><div class="seg"><button data-act="shift" data-v="am" class="${cur==='am'?'on':''}">${t('am')}<small>${t('amS')}</small></button><button data-act="shift" data-v="pm" class="${cur==='pm'?'on':''}">${t('pm')}<small>${t('pmS')}</small></button></div><p class="sub" style="margin-top:6px">${t('autoShift')}</p></div>
  <div class="fld"><label for="sd">${t('startDate')}</label><input type="date" id="sd" value="${esc(S.start)}"><p class="sub" style="margin-top:6px">${t('startSub')}</p></div>
@@ -196,14 +222,14 @@ function finish(){const w=ui.w,d=ui.d;setSess({en:Date.now()});const st=stats(w,
  $('sumbody').innerHTML=`<h2>${st.done?t('sumDone'):t('sumLogged')}</h2><div class="tiles"><div class="tile"><b>${Math.max(1,Math.round((ss.en-ss.st)/60000))}</b><span>${t('min')}</span></div><div class="tile"><b>${st.ok}/${st.tot}</b><span>${t('sets')}</span></div><div class="tile"><b>${Math.round(st.vol)}</b><span>${t('kgLifted')}</span></div></div>
  ${newPr.length?`<div class="prs">${newPr.map(p=>`<div><b>${esc(t('prNew',L(NAMES[p.id])||p.id))}</b><span>${isBW(p.id)?p.r+' '+t('repsWord'):p.kg+' '+t('kg')+' × '+p.r}</span></div>`).join('')}</div>`:''}
  <p class="xpg">+${xp} XP</p><p class="sub" style="text-align:center">${st.done?t('sumOk'):t('sumNo')}</p>`;
- $('sum').hidden=false;tm.hidden=true;clearInterval(iv);iv=0;render()}
+ sfx(st.done?'session':'tap');$('sum').hidden=false;tm.hidden=true;clearInterval(iv);iv=0;render()}
 
 app.addEventListener('input',e=>{const f=e.target.dataset.f;if(f){const art=e.target.closest('.ex'),row=e.target.closest('.set');setLog(art.dataset.ex,+row.dataset.i,{[f]:e.target.value.trim()});return}
  if(e.target.id==='why'){S.why=e.target.value.slice(0,300);save()}});
 app.addEventListener('change',e=>{if(e.target.id==='sd'&&e.target.value){S.start=iso(sunOf(parse(e.target.value)));ui.w=curW();save();render()}
  if(e.target.id==='ph'&&e.target.files&&e.target.files[0])addPhoto(e.target.files[0])});
 app.addEventListener('submit',e=>{if(e.target.id!=='bf')return;e.preventDefault();const f=new FormData(e.target),d=f.get('d')||iso(today());const x={d};for(const k of['kg','waist','chest','arm']){const v=num(f.get(k));if(v!=null)x[k]=v}
- if(Object.keys(x).length<2){toast(t('needOne'));return}const old=S.body.find(b=>b.d===d);S.body=S.body.filter(b=>b.d!==d).concat([Object.assign({},old||{},x)]);save();toast(t('saved20'));render()});
+ if(Object.keys(x).length<2){toast(t('needOne'));return}const old=S.body.find(b=>b.d===d);S.body=S.body.filter(b=>b.d!==d).concat([Object.assign({},old||{},x)]);save();toast(t('saved20'));sfx('habit');render()});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
  if(a==='lang'){setLang(lang==='ar'?'en':'ar');return}
  if(a==='setlang'){setLang(b.dataset.v);return}
@@ -212,23 +238,27 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  else if(a==='wk'){ui.w=Math.max(1,Math.min(curW()+1,ui.w+ +b.dataset.dir));render()}
  else if(a==='home'){ui.w=curW();ui.d=today().getDay();render()}
  else if(a==='tab'){ui.tab=b.dataset.t;render();scrollTo(0,0)}
- else if(a==='cr'){const k=iso(dateOf(ui.w,ui.d));if(S.cr[k])delete S.cr[k];else S.cr[k]=1;save();render()}
+ else if(a==='cr'){const k=iso(dateOf(ui.w,ui.d));if(S.cr[k]){delete S.cr[k];sfx('undo')}else{S.cr[k]=1;sfx('habit')}save();render()}
  else if(a==='ok'){const art=b.closest('.ex'),row=b.closest('.set'),i=+row.dataset.i,id=art.dataset.ex;const was=row.classList.contains('ok');
   const ss=S.sess[skey(ui.w,ui.d)]||{};const firstStart=!was&&!ss.st;if(firstStart)setSess({st:Date.now()});
   const patch={ok:!was};if(!was){const kgI=row.querySelector('[data-f=kg]'),rI=row.querySelector('[data-f=reps]');if(kgI&&!kgI.value&&num(kgI.placeholder)!=null){kgI.value=kgI.placeholder;patch.kg=kgI.value}if(rI&&!rI.value&&num(rI.placeholder)!=null){rI.value=String(rI.placeholder).split('-').pop();patch.reps=rI.value}}
-  const doneBefore=stats(ui.w,ui.d).done;setLog(id,i,patch);row.classList.toggle('ok');const st=stats(ui.w,ui.d);$('cnt').textContent=st.ok+'/'+st.tot;renderTop();
-  if(!doneBefore&&st.done)toast(t('fullSes'));
+  const doneBefore=stats(ui.w,ui.d).done,prBefore=prList().length;setLog(id,i,patch);row.classList.toggle('ok');const st=stats(ui.w,ui.d);$('cnt').textContent=st.ok+'/'+st.tot;renderTop();
+  const prNow=prList();
+  if(!was&&prNow.length>prBefore){const p=prNow[prNow.length-1];toast(t('prToast',L(NAMES[p.id])||p.id));sfx('pr');buzz([60,40,120])}
+  else if(!doneBefore&&st.done){toast(t('fullSes'));sfx('session');buzz([60,40,60,40,200])}
+  else sfx(was?'undo':'set');
   if(firstStart){const y=scrollY;render();scrollTo(0,y)}
   if(!was){const ex=session(ui.w,ui.d).ex.find(x=>x.id===id);if(ex&&ex.rest>0&&st.ok<st.tot)startT(ex.rest,t('restEx',L(ex.n)))}}
  else if(a==='fill'){const art=b.closest('.ex');for(const inp of art.querySelectorAll('[data-f=kg]')){if(!inp.value){inp.value=b.dataset.kg;setLog(art.dataset.ex,+inp.closest('.set').dataset.i,{kg:inp.value})}}}
- else if(a==='fb'){const art=b.closest('.ex'),k=key(ui.w,ui.d,art.dataset.ex),Lg=Object.assign({sets:[]},S.logs[k]);Lg.fb=Lg.fb===b.dataset.v?'':b.dataset.v;S.logs[k]=Lg;save();for(const c of art.querySelectorAll('.fb .chip'))c.classList.toggle('on',c.dataset.v===Lg.fb)}
+ else if(a==='fb'){const art=b.closest('.ex'),k=key(ui.w,ui.d,art.dataset.ex),Lg=Object.assign({sets:[]},S.logs[k]);Lg.fb=Lg.fb===b.dataset.v?'':b.dataset.v;S.logs[k]=Lg;save();sfx('tap');for(const c of art.querySelectorAll('.fb .chip'))c.classList.toggle('on',c.dataset.v===Lg.fb)}
  else if(a==='open'){const id=b.closest('.ex').dataset.ex;ui.open[id]=!ui.open[id];const y=scrollY;render();scrollTo(0,y)}
- else if(a==='start'){setSess({st:Date.now(),en:null});render()}
+ else if(a==='start'){setSess({st:Date.now(),en:null});sfx('start');render()}
  else if(a==='finish')finish();
  else if(a==='mini'){const ss=S.sess[skey(ui.w,ui.d)]||{};setSess({mini:!ss.mini});render()}
- else if(a==='water'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{};setHab({w:Math.max(0,(h.w||0)+ +b.dataset.v)});render()}
- else if(a==='prot'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{};setHab({p:Math.max(0,(h.p||0)+ +b.dataset.v)});render()}
- else if(a==='hb'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{},k=b.dataset.k;setHab({[k]:h[k]?0:1});render()}
+ else if(a==='water'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{};setHab({w:Math.max(0,(h.w||0)+ +b.dataset.v)});sfx(+b.dataset.v>0?'water':'undo');render()}
+ else if(a==='prot'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{};setHab({p:Math.max(0,(h.p||0)+ +b.dataset.v)});sfx(+b.dataset.v>0?'tap':'undo');render()}
+ else if(a==='hb'){const h=S.hab[iso(dateOf(ui.w,ui.d))]||{},k=b.dataset.k;setHab({[k]:h[k]?0:1});sfx(h[k]?'undo':'habit');render()}
+ else if(a==='sfx'){sfxOn=b.dataset.v==='1';try{localStorage.setItem('daim-sfx',sfxOn?'1':'0')}catch(e){}if(sfxOn)sfx('habit');render()}
  else if(a==='shift'){S.shift={sun:iso(sunOf(today())),v:b.dataset.v};save();render()}
  else if(a==='bdel'){S.body=S.body.filter(x=>x.d!==b.dataset.d);save();render()}
  else if(a==='pdel'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=t('sure');return}delPhoto(b.dataset.id)}
@@ -243,14 +273,13 @@ function compress(file){return new Promise((res,rej)=>{const fr=new FileReader()
 function saveLocalPhotos(){localStorage.setItem('daim-photos',JSON.stringify(photos))}
 async function addPhoto(file){const m=$('phm');m.textContent=t('prep');try{const img=await compress(file),d=iso(today()),id='ph-'+d.replace(/-/g,'')+'-'+Date.now().toString(36),p={id,d,img};
  if(db&&uid){await db.collection('data/users/'+uid).doc(id).set({d,img});photos.push(p)}else{photos.push(p);try{saveLocalPhotos()}catch(e){photos.pop();m.textContent=t('noSpace');return}}
- toast(t('photoAdded'));render()}catch(e){m.textContent=t('photoFail')}}
+ toast(t('photoAdded'));sfx('photo');render()}catch(e){m.textContent=t('photoFail')}}
 async function delPhoto(id){try{if(db&&uid)await db.collection('data/users/'+uid).doc(id).delete();photos=photos.filter(p=>p.id!==id);if(!db){try{saveLocalPhotos()}catch(e){}}render()}catch(e){toast(t('delFail'))}}
 
 /* rest timer */
-const tm=$('tm'),tv=$('tv'),tlab=$('tlab');let endAt=0,iv=0,ac=null;
-function beep(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();[0,.25,.5].forEach(o=>{const g=ac.createGain(),os=ac.createOscillator();os.frequency.value=880;g.gain.value=.15;os.connect(g);g.connect(ac.destination);os.start(ac.currentTime+o);os.stop(ac.currentTime+o+.15)})}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
-function paintT(){const left=Math.max(0,Math.ceil((endAt-Date.now())/1000));tv.textContent=Math.floor(left/60)+':'+pad(left%60);if(left<=0&&iv){clearInterval(iv);iv=0;tlab.textContent=t('go');beep();setTimeout(()=>{if(!iv)tm.hidden=true},4000)}}
-function startT(sec,lab){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)()}catch(e){}endAt=Date.now()+sec*1000;tlab.textContent=lab||t('rest');tm.hidden=false;clearInterval(iv);iv=setInterval(paintT,250);paintT()}
+const tm=$('tm'),tv=$('tv'),tlab=$('tlab');let endAt=0,iv=0,lastLeft=-1;
+function paintT(){const left=Math.max(0,Math.ceil((endAt-Date.now())/1000));tv.textContent=Math.floor(left/60)+':'+pad(left%60);if(left!==lastLeft&&left>0&&left<=3&&iv)sfx('tick');lastLeft=left;if(left<=0&&iv){clearInterval(iv);iv=0;tlab.textContent=t('go');sfx('go');buzz([200,100,200]);setTimeout(()=>{if(!iv)tm.hidden=true},4000)}}
+function startT(sec,lab){actx();lastLeft=-1;endAt=Date.now()+sec*1000;tlab.textContent=lab||t('rest');tm.hidden=false;clearInterval(iv);iv=setInterval(paintT,250);paintT()}
 $('fab').addEventListener('click',()=>{if(!tm.hidden){tm.hidden=true;clearInterval(iv);iv=0}else startT(90,t('rest'))});
 tm.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t)startT(+b.dataset.t,t('rest'));else if(b.id==='tplus'){if(iv)endAt+=15000;else startT(15,t('rest'));paintT()}else if(b.id==='tstop'){tm.hidden=true;clearInterval(iv);iv=0}});
 
